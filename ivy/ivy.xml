@@ -127,6 +127,12 @@
     <!-- Mockito for mocking in tests -->
     <dependency org="org.mockito" name="mockito-core" rev="5.23.0" conf="test->default"/>
     <dependency org="org.mockito" name="mockito-junit-jupiter" rev="5.23.0" conf="test->default"/>
+    <!-- Benchmarks of compact per-host rule maps (src/test/org/apache/nutch/util/hostmap/):
+         JMH for CPU time, JOL for retained heap size, fastutil as candidate collection -->
+    <dependency org="org.openjdk.jmh" name="jmh-core" rev="1.37" conf="test->default"/>
+    <dependency org="org.openjdk.jmh" name="jmh-generator-annprocess" rev="1.37" conf="test->default"/>
+    <dependency org="org.openjdk.jol" name="jol-core" rev="0.17" conf="test->default"/>
+    <dependency org="it.unimi.dsi" name="fastutil" rev="8.5.19" conf="test->default"/>
 
     <!-- Testcontainers for indexer and protocol plugin integration tests -->
     <dependency org="org.testcontainers" name="testcontainers" rev="2.0.5" conf="test->default"/>

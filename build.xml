@@ -551,6 +551,59 @@
     <fail if="tests.failed">Tests failed!</fail>
   </target>
 
+  <!-- ================================================================== -->
+  <!-- Benchmarks of compact per-host rule maps                           -->
+  <!-- (src/test/org/apache/nutch/util/hostmap/)                          -->
+  <!--   -Dfast.rules=<file|dir>   urlfilter-fast rules                   -->
+  <!--   -Dprotocol.rules=<file>   urlnormalizer-protocol rules           -->
+  <!--                             (default: synthetic, derived from      -->
+  <!--                             urlfilter-fast rules)                  -->
+  <!--   -Dqueries=<file>          URLs or hosts for query set "real"     -->
+  <!--   -Dhostmap.xmx=16g         max. heap of benchmark JVMs            -->
+  <!--   -Dhostmap.report=<file>   write memory report (Markdown)         -->
+  <!--   -Djmh.args="..."          arguments passed to JMH, e.g.          -->
+  <!--                             "-rf json -rff build/hostmap/jmh.json" -->
+  <!-- ================================================================== -->
+  <property name="fast.rules" value="src/plugin/urlfilter-fast/sample/fast-urlfilter-test.txt"/>
+  <property name="protocol.rules" value=""/>
+  <property name="queries" value=""/>
+  <property name="hostmap.xmx" value="16g"/>
+  <property name="hostmap.report" value=""/>
+  <property name="hostmap.datasets" value="fast,protocol"/>
+  <property name="hostmap.candidates" value=""/>
+  <property name="jmh.args" value=""/>
+
+  <target name="benchmark-hostmap" depends="benchmark-hostmap-memory, benchmark-hostmap-cpu"
+          description="--> benchmark memory and CPU time of per-host rule maps"/>
+
+  <target name="benchmark-hostmap-memory" depends="compile-core-test"
+          description="--> measure heap memory of per-host rule maps">
+    <mkdir dir="${build.dir}/hostmap"/>
+    <java classname="org.apache.nutch.util.hostmap.HostRuleMapMemory" fork="true"
+          failonerror="true" classpathref="test.classpath">
+      <jvmarg value="-Xmx4g"/>
+      <sysproperty key="fast.rules" value="${fast.rules}"/>
+      <sysproperty key="protocol.rules" value="${protocol.rules}"/>
+      <sysproperty key="hostmap.xmx" value="${hostmap.xmx}"/>
+      <sysproperty key="hostmap.report" value="${hostmap.report}"/>
+      <sysproperty key="hostmap.datasets" value="${hostmap.datasets}"/>
+      <sysproperty key="hostmap.candidates" value="${hostmap.candidates}"/>
+    </java>
+  </target>
+
+  <target name="benchmark-hostmap-cpu" depends="compile-core-test"
+          description="--> measure CPU time of lookups in per-host rule maps (JMH)">
+    <mkdir dir="${build.dir}/hostmap"/>
+    <java classname="org.openjdk.jmh.Main" fork="true" failonerror="true"
+          classpathref="test.classpath">
+      <jvmarg value="-Xmx${hostmap.xmx}"/>
+      <sysproperty key="fast.rules" value="${fast.rules}"/>
+      <sysproperty key="protocol.rules" value="${protocol.rules}"/>
+      <sysproperty key="queries" value="${queries}"/>
+      <arg line="${jmh.args}"/>
+    </java>
+  </target>
+
   <target name="test-plugins"
           depends="resolve-test, compile, compile-core-test, jacoco-download"
           description="--> run JUnit tests for all plugins">
