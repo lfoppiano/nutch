@@ -324,6 +324,12 @@ public final class NutchMetrics {
   /** New sitemap entries. */
   public static final String SITEMAP_NEW_ENTRIES_TOTAL = "new_sitemap_entries_total";
 
+  /** Sitemap indexes not expanded because the nesting depth limit was reached. */
+  public static final String SITEMAP_INDEX_AFFECTED_BY_DEPTH_LIMIT_TOTAL = "sitemap_index_affected_by_depth_limit_total";
+
+  /** Sitemaps skipped because already processed (duplicates or cycles). */
+  public static final String SITEMAP_SKIPPED_DUPLICATE_OR_RECURSIVE_URL_TOTAL = "skipped_duplicate_or_recursive_sitemaps_total";
+
   // =========================================================================
   // WARC Exporter Counters
   // =========================================================================

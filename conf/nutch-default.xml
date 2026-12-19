@@ -3490,4 +3490,17 @@ one publisher implementation for RabbitMQ (plugin publish-rabbitmq).
   </description>
 </property>
 
+<property>
+  <name>sitemap.index.depth.max</name>
+  <value>3</value>
+  <description>
+    Maximum nesting depth of sitemap indexes. A sitemap index nested deeper
+    is not expanded. A value of 1 expands only sitemap indexes which are
+    seeds or announced in robots.txt, which is what the sitemaps.org protocol
+    allows. Independent of this limit, a sitemap already processed for the
+    same seed or host is skipped, so that sitemap indexes listing themselves
+    or each other cannot cause endless recursion.
+  </description>
+</property>
+
 </configuration>

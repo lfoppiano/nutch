@@ -20,9 +20,11 @@ import java.io.IOException;
 import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.lang3.time.StopWatch;
@@ -103,6 +105,7 @@ public class SitemapProcessor extends Configured implements Tool {
   public static final String SITEMAP_OVERWRITE_EXISTING = "sitemap.url.overwrite.existing";
   public static final String SITEMAP_REDIR_MAX = "sitemap.redir.max";
   public static final String SITEMAP_SIZE_MAX = "sitemap.size.max";
+  public static final String SITEMAP_INDEX_DEPTH_MAX = "sitemap.index.depth.max";
 
   private static class SitemapMapper extends Mapper<Text, Writable, Text, CrawlDatum> {
     private ProtocolFactory protocolFactory = null;
@@ -111,6 +114,7 @@ public class SitemapProcessor extends Configured implements Tool {
     private boolean normalize = true;
     private boolean tryDefaultSitemapXml = true;
     private int maxRedir = 3;
+    private int maxIndexDepth = 3;
     private float minFetchInterval = 60f;
     private float maxFetchInterval = 31536000f; // one year
     private URLFilters filters = null;
@@ -124,6 +128,8 @@ public class SitemapProcessor extends Configured implements Tool {
     private Counter fromHostnameCounter;
     private Counter filteredFromHostnameCounter;
     private Counter failedFetchesCounter;
+    private Counter indexDepthLimitCounter;
+    private Counter skippedRecursiveCounter;
     private ErrorTracker errorTracker;
 
     @Override
@@ -138,6 +144,7 @@ public class SitemapProcessor extends Configured implements Tool {
       this.strict = conf.getBoolean(SITEMAP_STRICT_PARSING, true);
       this.tryDefaultSitemapXml = conf.getBoolean(SITEMAP_ALWAYS_TRY_SITEMAPXML_ON_ROOT, true);
       this.maxRedir = conf.getInt(SITEMAP_REDIR_MAX, 3);
+      this.maxIndexDepth = conf.getInt(SITEMAP_INDEX_DEPTH_MAX, 3);
       this.parser = new SiteMapParser(strict);
       this.minFetchInterval = conf
           .getFloat("db.fetch.schedule.adaptive.min_interval", (float) 60.0);
@@ -172,6 +179,10 @@ public class SitemapProcessor extends Configured implements Tool {
           NutchMetrics.GROUP_SITEMAP, NutchMetrics.SITEMAP_FILTERED_FROM_HOSTNAME_TOTAL);
       failedFetchesCounter = context.getCounter(
           NutchMetrics.GROUP_SITEMAP, NutchMetrics.SITEMAP_FAILED_FETCHES_TOTAL);
+      indexDepthLimitCounter = context.getCounter(NutchMetrics.GROUP_SITEMAP,
+          NutchMetrics.SITEMAP_INDEX_AFFECTED_BY_DEPTH_LIMIT_TOTAL);
+      skippedRecursiveCounter = context.getCounter(NutchMetrics.GROUP_SITEMAP,
+          NutchMetrics.SITEMAP_SKIPPED_DUPLICATE_OR_RECURSIVE_URL_TOTAL);
     }
 
     @Override
@@ -248,14 +259,19 @@ public class SitemapProcessor extends Configured implements Tool {
         if (tryDefaultSitemapXml && sitemaps.size() == 0) {
           sitemaps.add(url + "sitemap.xml");
         }
+        // sitemaps already processed for this host, shared by all sitemaps
+        // announced in the robots.txt to skip duplicates and break cycles
+        Set<String> processedSitemaps = new HashSet<>();
         for (String sitemap : sitemaps) {
           fromHostnameCounter.increment(1);
           sitemap = filterNormalize(sitemap);
           if (sitemap == null) {
             filteredFromHostnameCounter.increment(1);
+          } else if (!processedSitemaps.add(sitemap)) {
+            skippedRecursiveCounter.increment(1);
           } else {
             generateSitemapUrlDatum(protocolFactory.getProtocol(sitemap),
-                sitemap, context);
+                sitemap, context, processedSitemaps, 0);
           }
         }
       } catch (Exception e) {
@@ -265,6 +281,31 @@ public class SitemapProcessor extends Configured implements Tool {
     }
 
     private void generateSitemapUrlDatum(Protocol protocol, String url, Context context) throws Exception {
+      Set<String> processedSitemaps = new HashSet<>();
+      processedSitemaps.add(url);
+      generateSitemapUrlDatum(protocol, url, context, processedSitemaps, 0);
+    }
+
+    /**
+     * Fetch and parse a sitemap, emit the URLs it contains or, if it is a
+     * sitemap index, process the listed sitemaps recursively.
+     *
+     * @param protocol
+     *          protocol used to fetch the sitemap
+     * @param url
+     *          sitemap URL
+     * @param context
+     *          mapper context
+     * @param processedSitemaps
+     *          sitemap URLs already processed (or queued) for the current
+     *          seed or host, used to skip duplicates and to break cycles
+     * @param depth
+     *          number of sitemap indexes the sitemap was reached through (0
+     *          for a seed or a sitemap announced in robots.txt)
+     */
+    private void generateSitemapUrlDatum(Protocol protocol, String url,
+        Context context, Set<String> processedSitemaps, int depth)
+        throws Exception {
       ProtocolOutput output = protocol.getProtocolOutput(new Text(url), datum);
       ProtocolStatus status = output.getStatus();
       Content content = output.getContent();
@@ -359,12 +400,27 @@ public class SitemapProcessor extends Configured implements Tool {
           return;
         }
 
+        if (++depth > maxIndexDepth) {
+          LOG.warn("Depth limit ({}) reached, skipped sitemap index {}",
+              maxIndexDepth, index.getUrl());
+          indexDepthLimitCounter.increment(1);
+          return;
+        }
+
         LOG.info("Parsing sitemap index file: {}", index.getUrl().toString());
         for (AbstractSiteMap sitemap : sitemapUrls) {
           String sitemapUrl = filterNormalize(sitemap.getUrl().toString());
-          if (sitemapUrl != null) {
-            generateSitemapUrlDatum(protocol, sitemapUrl, context);
+          if (sitemapUrl == null) {
+            continue;
           }
+          if (!processedSitemaps.add(sitemapUrl)) {
+            LOG.warn("Skipped duplicate or recursive sitemap {} listed in {}",
+                sitemapUrl, index.getUrl());
+            skippedRecursiveCounter.increment(1);
+            continue;
+          }
+          generateSitemapUrlDatum(protocol, sitemapUrl, context,
+              processedSitemaps, depth);
         }
       }
     }
